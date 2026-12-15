@@ -86,7 +86,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
-      navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(() => {});
+      const v = encodeURIComponent(process.env.NEXT_PUBLIC_VERSION_APP ?? "");
+      navigator.serviceWorker.register(`/sw.js?v=${v}`, { scope: "/", updateViaCache: "none" }).catch(() => {});
     }
   }, []);
 

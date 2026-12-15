@@ -1,7 +1,14 @@
 // Service worker : l'application s'ouvre et fonctionne sans réseau.
 // Les données vivent dans IndexedDB ; ici on ne met en cache que l'application.
-const CACHE = "boissons-v2";
-const PAGES = ["/", "/vente", "/retour", "/clients", "/emballages", "/produits", "/stock", "/documents", "/parametres", "/plus"];
+// Un cache par version de l'application (paramètre ?v= posé à l'enregistrement) :
+// à chaque déploiement, les pages hors ligne sont téléchargées à nouveau.
+const VERSION = new URL(self.location.href).searchParams.get("v") || "0";
+const CACHE = `boissons-v3-${VERSION}`;
+const PAGES = ["/", "/vente", "/retour", "/clients", "/emballages", "/produits", "/stock", "/documents", "/parametres", "/plus", "/hors-ligne"];
+const HORS_LIGNE = "/hors-ligne";
+// Réseau lent (3G, Edge) : au-delà de ce délai on affiche la copie en cache
+// et la page à jour est enregistrée en arrière-plan pour la prochaine fois.
+const DELAI_RESEAU = 3000;
 
 // Pré-cache : chaque page + les scripts / styles qu'elle référence.
 async function preCacher() {
@@ -32,12 +39,21 @@ self.addEventListener("activate", (event) => {
 
 async function reseauDabord(req, repli) {
   const cache = await caches.open(CACHE);
-  try {
-    const rep = await fetch(req);
+  const reseau = fetch(req).then((rep) => {
     if (rep.ok) cache.put(req, rep.clone());
     return rep;
+  });
+  reseau.catch(() => {}); // évite une erreur non gérée si le cache a déjà répondu
+
+  const enCache = () => cache.match(req);
+  const delai = new Promise((ok) => setTimeout(ok, DELAI_RESEAU, "delai"));
+  try {
+    const premier = await Promise.race([reseau, delai]);
+    if (premier !== "delai") return premier;
+    // Trop lent : la copie en cache si elle existe, sinon on continue d'attendre.
+    return (await enCache()) || (await reseau);
   } catch {
-    return (await cache.match(req, { ignoreSearch: false })) || (repli && (await cache.match(repli))) || Response.error();
+    return (await enCache()) || (repli && (await cache.match(repli))) || Response.error();
   }
 }
 
@@ -59,7 +75,7 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/_next/static/") || /\.(png|svg|ico|webmanifest|woff2?)$/.test(url.pathname)) {
     event.respondWith(cacheDabord(req));
   } else if (req.mode === "navigate") {
-    event.respondWith(reseauDabord(req, "/"));
+    event.respondWith(reseauDabord(req, HORS_LIGNE));
   } else {
     event.respondWith(reseauDabord(req));
   }

@@ -6,8 +6,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { db, maintenant, uid } from "./db";
 import type { Acteur } from "./ops";
 import { chargerDemo } from "./seed";
-import { supabase } from "./supabase";
-import { demarrerSync, synchroniser } from "./sync";
+import { avecDelai, messageReseau, supabase, utilisateurConnecte } from "./supabase";
+import { demarrerSync, sync, synchroniser } from "./sync";
 
 export async function hacher(pin: string) {
   const data = new TextEncoder().encode(`boissons:${pin}`);
@@ -51,11 +51,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let annule = false;
     (async () => {
       if (supabase) {
-        const { data } = await supabase.auth.getSession();
-        const u = data.session?.user;
+        const u = await utilisateurConnecte();
         if (u) {
-          await synchroniser();
-          const profil = await db.utilisateurs.get(u.id);
+          // Les données sont déjà sur l'appareil : on ouvre tout de suite et la
+          // synchronisation se fait en arrière-plan. On attend le serveur
+          // seulement au tout premier lancement (profil pas encore téléchargé).
+          let profil = await db.utilisateurs.get(u.id);
+          if (!profil) {
+            await synchroniser();
+            profil = await db.utilisateurs.get(u.id);
+          }
           if (!annule) setActeur({ id: u.id, nom: profil?.nom ?? u.email ?? "Utilisateur", role: profil?.role ?? "vendeur" });
         }
       } else {
@@ -82,18 +87,42 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const connexionEnLigne = useCallback(async (email: string, motDePasse: string) => {
     if (!supabase) return "Supabase n'est pas configuré.";
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password: motDePasse });
-    if (error || !data.user) return error?.message ?? "Connexion impossible.";
-    await synchroniser();
-    const profil = await db.utilisateurs.get(data.user.id);
+    if (typeof navigator !== "undefined" && !navigator.onLine) return messageReseau("network");
+    let data, error;
+    try {
+      ({ data, error } = await supabase.auth.signInWithPassword({ email, password: motDePasse }));
+    } catch (e) {
+      return messageReseau(e instanceof Error ? e.message : String(e));
+    }
+    if (error || !data.user) return messageReseau(error?.message ?? "Connexion impossible.");
+    let profil = await db.utilisateurs.get(data.user.id);
+    if (profil) void synchroniser();
+    else {
+      await synchroniser();
+      profil = await db.utilisateurs.get(data.user.id);
+    }
     setActeur({ id: data.user.id, nom: profil?.nom ?? email, role: profil?.role ?? "vendeur" });
     return null;
   }, []);
 
+  // Après chaque synchronisation, reprendre le nom et le rôle à jour.
+  const acteurId = acteur?.id;
+  useEffect(() => {
+    if (!supabase || !acteurId) return;
+    return sync.abonner(() => {
+      if (sync.lire().enCours) return;
+      void db.utilisateurs.get(acteurId).then((p) => {
+        if (!p) return;
+        setActeur((a) => (a && a.id === p.id && (a.nom !== p.nom || a.role !== p.role) ? { id: p.id, nom: p.nom, role: p.role } : a));
+      });
+    });
+  }, [acteurId]);
+
   const deconnexion = useCallback(async () => {
     localStorage.removeItem(CLE);
-    if (supabase) await supabase.auth.signOut();
     setActeur(null);
+    // Sans réseau, la déconnexion côté serveur ne doit pas bloquer l'écran.
+    if (supabase) await avecDelai(supabase.auth.signOut({ scope: "local" }), 3000, null);
   }, []);
 
   return (

@@ -5,7 +5,10 @@
 // modifiées depuis la dernière synchronisation (état serveur = référence).
 
 import { db } from "./db";
-import { supabase } from "./supabase";
+import { messageReseau, supabase, utilisateurConnecte } from "./supabase";
+
+/** Un appel réseau ne doit jamais bloquer la synchronisation indéfiniment. */
+const DELAI_RPC = 20_000;
 
 export interface EtatSync {
   enLigne: boolean;
@@ -57,15 +60,16 @@ export async function synchroniser(): Promise<void> {
   if (typeof navigator !== "undefined") maj({ enLigne: navigator.onLine });
   await compterAttente();
   if (!supabase || etat.enCours || (typeof navigator !== "undefined" && !navigator.onLine)) return;
-  const { data: session } = await supabase.auth.getSession();
-  if (!session.session) return;
+  if (!(await utilisateurConnecte())) return;
 
   maj({ enCours: true, erreur: null });
   try {
     // 1) Montée
     const file = await db.outbox.orderBy("seq").toArray();
     for (const entree of file) {
-      const { error } = await supabase.rpc("appliquer_operation", { op: entree.op });
+      const { error } = await supabase
+        .rpc("appliquer_operation", { op: entree.op })
+        .abortSignal(AbortSignal.timeout(DELAI_RPC));
       if (error) {
         await db.outbox.update(entree.seq!, { tentatives: entree.tentatives + 1, erreur: error.message });
         throw new Error(error.message);
@@ -77,7 +81,9 @@ export async function synchroniser(): Promise<void> {
     // 2) Descente
     const meta = await db.meta.get("derniere_sync");
     const depuis = (meta?.valeur as string) ?? "1970-01-01T00:00:00Z";
-    const { data, error } = await supabase.rpc("changements_depuis", { depuis });
+    const { data, error } = await supabase
+      .rpc("changements_depuis", { depuis })
+      .abortSignal(AbortSignal.timeout(DELAI_RPC * 3));
     if (error) throw new Error(error.message);
     if (data && (await db.outbox.count()) === 0) {
       await db.transaction("rw", db.tables, async () => {
@@ -99,7 +105,7 @@ export async function synchroniser(): Promise<void> {
     }
     maj({ derniere: new Date().toISOString() });
   } catch (e) {
-    maj({ erreur: e instanceof Error ? e.message : String(e) });
+    maj({ erreur: messageReseau(e instanceof Error ? e.message : String(e)) });
   } finally {
     maj({ enCours: false });
   }
