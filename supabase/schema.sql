@@ -155,7 +155,7 @@ create table if not exists retours (
   id uuid primary key,
   numero text not null unique,           -- RET-2026-0001
   date timestamptz not null,
-  client_id uuid not null references clients(id),
+  client_id uuid references clients(id), -- null : client passager
   client_nom text not null,
   user_id uuid,
   user_nom text not null default '',
@@ -169,6 +169,8 @@ create table if not exists retours (
   updated_at timestamptz not null default now()
 );
 create index if not exists retours_client_idx on retours(client_id);
+-- Migration des bases créées avant l'ajout des retours de clients passagers :
+alter table retours alter column client_id drop not null;
 
 create table if not exists paiements (
   id uuid primary key,

@@ -232,9 +232,11 @@ describe("Ariary", () => {
     [80_000, "Quatre-vingt mille Ariary"],
     [200_000, "Deux cent mille Ariary"],
     [162_000, "Cent soixante-deux mille Ariary"],
-    [2_000_000, "Deux millions Ariary"],
+    [2_000_000, "Deux millions d'Ariary"],
+    [1_000_000, "Un million d'Ariary"],
     [1_250_300, "Un million deux cent cinquante mille trois cents Ariary"],
-    [300_000_000, "Trois cents millions Ariary"],
+    [300_000_000, "Trois cents millions d'Ariary"],
+    [1_000_000_000, "Un milliard d'Ariary"],
     [51_200, "Cinquante et un mille deux cents Ariary"],
   ])("%i → %s", (n, txt) => {
     expect(montantEnLettres(n)).toBe(txt);

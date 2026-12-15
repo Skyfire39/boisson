@@ -76,6 +76,8 @@ export function enLettres(n: number): string {
 /** « Cent vingt-cinq mille Ariary » */
 export function montantEnLettres(montant: number): string {
   const txt = enLettres(montant);
-  const phrase = `${montant < 0 ? "moins " : ""}${txt} Ariary`;
+  // « deux millions d'Ariary » : million et milliard sont des noms.
+  const unite = /(million|milliard)s?$/.test(txt) ? "d'Ariary" : "Ariary";
+  const phrase = `${montant < 0 ? "moins " : ""}${txt} ${unite}`;
   return phrase.charAt(0).toUpperCase() + phrase.slice(1);
 }

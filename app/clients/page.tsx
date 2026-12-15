@@ -11,7 +11,7 @@ import { FormClient } from "@/components/FormClient";
 import { DocumentSheet, type DocRef } from "@/components/DocumentSheet";
 import { ecran } from "@/components/Garde";
 import {
-  Button, Empty, Field, LargeTitle, MoneyField, Row, SearchBar, Section, Segmented, Sheet, Stepper, cx, toast,
+  Button, Empty, Field, LargeTitle, MoneyField, Row, SearchBar, Section, Segmented, Sheet, Stepper, confirmer, cx, toast,
 } from "@/components/ui";
 import { valeurCompte } from "@/lib/calc";
 import { db, maintenant, uid } from "@/lib/db";
@@ -223,6 +223,15 @@ function PaiementSheet({ open, onClose, client, acteur, onFait }: { open: boolea
       title="Encaisser un paiement"
       footer={
         <Button full size="lg" color="green" disabled={montant <= 0} onClick={async () => {
+          if (montant > Math.max(0, client.solde)) {
+            const avoir = montant - Math.max(0, client.solde);
+            const ok = await confirmer(
+              "Montant supérieur à la dette",
+              `${client.nom} doit ${ar(Math.max(0, client.solde))}. Les ${ar(avoir)} en plus seront gardés en avoir pour ses prochains achats.`,
+              "Encaisser quand même",
+            );
+            if (!ok) return;
+          }
           try {
             const p = await enregistrerPaiement(acteur, { client_id: client.id, montant, mode, note });
             toast.ok(`Paiement ${p.numero} enregistré`);

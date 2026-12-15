@@ -402,7 +402,7 @@ export function ConfirmHost() {
       <div className="anim-pop glass w-full max-w-[290px] overflow-hidden rounded-[14px] text-center">
         <div className="px-4 pt-5 pb-4">
           <p className="text-[17px] font-semibold">{q.titre}</p>
-          <p className="mt-1 text-[13px] leading-snug">{q.texte}</p>
+          <p className="mt-1 whitespace-pre-line text-[13px] leading-snug">{q.texte}</p>
         </div>
         <div className="grid grid-cols-2 border-t border-sep">
           <button className="min-h-[44px] border-r border-sep text-[17px] text-blue row-press" onClick={() => fin(false)}>Annuler</button>

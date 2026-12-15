@@ -167,7 +167,7 @@ export async function pdfVente(v: Vente, ctx: Contexte, format: FormatPdf): Prom
   t.push(["Consigne nette", A(consigneNette)]);
   t.push([v.net >= 0 ? "NET À PAYER" : "À REMBOURSER", A(Math.abs(v.net)), true]);
   t.push([`Payé (${LIBELLE_MODE[v.mode_paiement]})`, A(v.paye)]);
-  if (v.reste) t.push([v.reste > 0 ? "Reste dû" : "Porté en avoir", A(Math.abs(v.reste))]);
+  if (v.reste) t.push([libelleReste(v), A(Math.abs(v.reste))]);
   if (v.client_id) t.push([v.solde_apres >= 0 ? "Solde dû total" : "Avoir total", A(Math.abs(v.solde_apres))]);
   const yFin = totaux(doc, y + 4, t);
 
@@ -202,7 +202,7 @@ export async function pdfRetour(r: Retour, ctx: Contexte, format: FormatPdf): Pr
     ["Emballages achetés (-)", A(-r.total_achat)],
     [r.net >= 0 ? "NET À REMBOURSER" : "NET À PAYER", A(Math.abs(r.net)), true],
     ["Règlement", r.mode === "especes" ? "Espèces" : "Sur le compte client"],
-    [r.solde_apres >= 0 ? "Solde dû total" : "Avoir total", A(Math.abs(r.solde_apres))],
+    ...(r.client_id ? [[r.solde_apres >= 0 ? "Solde dû total" : "Avoir total", A(Math.abs(r.solde_apres))] as [string, string]] : []),
   ];
   const yFin = totaux(doc, y + 4, t);
   doc.setFont("helvetica", "italic").setFontSize(9).setTextColor(60);
@@ -310,7 +310,7 @@ function ticketVente(doc: JsPDF, y: number, v: Vente, ctx: Contexte) {
   if (v.deconsigne) y = tLigne(doc, y, "Vides rendus (-)", A(-v.deconsigne));
   y = tLigne(doc, y + 1, v.net >= 0 ? "NET À PAYER" : "À REMBOURSER", A(Math.abs(v.net)), true);
   y = tLigne(doc, y, `Payé ${LIBELLE_MODE[v.mode_paiement]}`, A(v.paye));
-  if (v.reste) y = tLigne(doc, y, v.reste > 0 ? "Reste dû" : "En avoir", A(Math.abs(v.reste)));
+  if (v.reste) y = tLigne(doc, y, libelleReste(v), A(Math.abs(v.reste)));
   if (v.client_id) y = tLigne(doc, y, v.solde_apres >= 0 ? "Solde dû total" : "Avoir total", A(Math.abs(v.solde_apres)));
   y = tTexte(doc, y + 1, montantEnLettres(Math.abs(v.net)), 7);
   if (v.client_id) y = tTexte(doc, y + 1, texteSituation(v.situation, ctx.emballages), 7.5);
@@ -328,7 +328,7 @@ function ticketRetour(doc: JsPDF, y: number, r: Retour, ctx: Contexte) {
   y = tLigne(doc, y, r.net >= 0 ? "À REMBOURSER" : "À PAYER", A(Math.abs(r.net)), true);
   y = tLigne(doc, y, "Règlement", r.mode === "especes" ? "Espèces" : "Compte client");
   y = tTexte(doc, y + 1, montantEnLettres(Math.abs(r.net)), 7);
-  y = tTexte(doc, y + 1, texteSituation(r.situation, ctx.emballages), 7.5);
+  if (r.client_id) y = tTexte(doc, y + 1, texteSituation(r.situation, ctx.emballages), 7.5);
   return tPied(doc, y, ctx, r.user_nom);
 }
 
@@ -367,8 +367,14 @@ export function imprimer(blob: Blob) {
 }
 
 /** Numéro malgache « 034 12 345 67 » -> « 261341234567 » pour WhatsApp. */
+/** Reste > 0 : crédit accordé ; < 0 : déduit d'une dette antérieure ou mis en avoir. */
+export function libelleReste(v: Vente) {
+  if (v.reste > 0) return "Reste dû";
+  return v.solde_apres - v.reste > 0 ? "Déduit de la dette" : "Porté en avoir";
+}
+
 export function numeroWhatsApp(tel: string | undefined) {
-  const d = (tel ?? "").replace(/\D/g, "");
+  const d = (tel ?? "").replace(/\D/g, "").replace(/^00/, "");
   if (!d) return "";
   if (d.startsWith("261")) return d;
   return `261${d.replace(/^0/, "")}`;

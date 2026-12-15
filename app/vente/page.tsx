@@ -7,14 +7,14 @@ import { ecran } from "@/components/Garde";
 import { ClientPicker, soldeTexte } from "@/components/ClientPicker";
 import { DocActions } from "@/components/DocActions";
 import {
-  Badge, Button, Empty, LargeTitle, MoneyField, Row, SearchBar, Section, Segmented, Sheet, Stepper,
+  Badge, Button, Empty, LargeTitle, MoneyField, Row, SearchBar, Section, Segmented, Sheet, Stepper, Toggle,
   confirmer, cx, toast,
 } from "@/components/ui";
 import { calculerPaiement, calculerVente, prixUnitaire, type ArticlePanier, type SaisieEmballage } from "@/lib/calc";
 import { useCartes, useClients, useCompte, useEmballages, useEntreprise, useProduits } from "@/lib/hooks";
 import { ar } from "@/lib/money";
 import { enregistrerVente } from "@/lib/ops";
-import { LIBELLE_MODE, pdfVente, resumeVente } from "@/lib/pdf";
+import { LIBELLE_MODE, libelleReste, pdfVente, resumeVente } from "@/lib/pdf";
 import { useActeur } from "@/lib/session";
 import { cible, pl } from "@/lib/util";
 import type { Categorie, Client, ModePaiement, Produit, Vente } from "@/lib/types";
@@ -43,6 +43,7 @@ function PageVente() {
   const [payer, setPayer] = useState(false);
   const [mode, setMode] = useState<ModePaiement>("especes");
   const [recu, setRecu] = useState<number | null>(null);
+  const [surCompte, setSurCompte] = useState(false);
   const [busy, setBusy] = useState(false);
   const [terminee, setTerminee] = useState<Vente | null>(null);
   const [clientVente, setClientVente] = useState<Client | null>(null);
@@ -53,8 +54,13 @@ function PageVente() {
     () => calculerVente({ panier, produits: cartes.produits, emballages: cartes.emballages, tarif, remise, saisies, compte: client ? compte : null }),
     [panier, cartes, tarif, remise, saisies, compte, client],
   );
-  const recuEffectif = mode === "credit" ? 0 : recu ?? Math.max(0, r.net);
-  const paiement = calculerPaiement(r.net, recuEffectif, !client);
+  // Par défaut : le client paie le net exact. S'il faut lui rendre de l'argent,
+  // on le rembourse en espèces, sauf s'il a une dette : on la réduit d'abord.
+  const recuDefaut = r.net >= 0 ? r.net : client && client.solde > 0 ? 0 : -r.net;
+  const recuEffectif = mode === "credit" ? 0 : recu ?? recuDefaut;
+  const detteClient = client && client.solde > 0 ? client.solde : 0;
+  const surCompteActif = surCompte && detteClient > 0 && r.net >= 0 && mode !== "credit";
+  const paiement = calculerPaiement(r.net, recuEffectif, !client, surCompteActif);
 
   const consignes = emballagesListe.filter((e) => e.est_consigne && e.actif);
   const categoriesPresentes = [...new Set(produits.filter((p) => p.actif).map((p) => p.categorie))];
@@ -94,6 +100,7 @@ function PageVente() {
     setSaisies({});
     setRemise(0);
     setRecu(null);
+    setSurCompte(false);
     setMode("especes");
   }
 
@@ -107,7 +114,7 @@ function PageVente() {
     setBusy(true);
     try {
       const v = await enregistrerVente(acteur, {
-        client_id: client?.id ?? null, panier, saisies, remise, recu: recuEffectif, mode, autoriserNegatif: autoriser,
+        client_id: client?.id ?? null, panier, saisies, remise, recu: recuEffectif, mode, autoriserNegatif: autoriser, surCompte: surCompteActif,
       });
       toast.ok(`Vente ${v.numero} enregistrée`);
       setClientVente(client);
@@ -384,13 +391,24 @@ function PageVente() {
             title={r.net >= 0 ? `Montant reçu (${LIBELLE_MODE[mode]})` : "Montant remboursé"}
             footer={client && r.net > 0 ? "Paiement partiel possible : le reste est ajouté à la dette du client." : undefined}
           >
+            {detteClient > 0 && r.net >= 0 && (
+              <Toggle
+                label="Déduire l'excédent de la dette"
+                checked={surCompte}
+                onChange={setSurCompte}
+              />
+            )}
             <MoneyField label="Montant" value={recuEffectif} onChange={setRecu} />
             <div className="flex flex-wrap gap-2 px-4 py-3">
               <Button size="sm" variant="tinted" onClick={() => setRecu(Math.abs(r.net))}>Exact</Button>
-              {r.net > 0 && [5000, 10000, 20000].map((pas) => {
-                const v = Math.ceil(r.net / pas) * pas;
-                return v > r.net ? <Button key={pas} size="sm" variant="gray" onClick={() => setRecu(v)}>{ar(v)}</Button> : null;
-              })}
+              {r.net > 0 && [...new Set([5000, 10000, 20000].map((pas) => Math.ceil(r.net / pas) * pas))]
+                .filter((v) => v > r.net)
+                .map((v) => <Button key={v} size="sm" variant="gray" onClick={() => setRecu(v)}>{ar(v)}</Button>)}
+              {detteClient > 0 && r.net >= 0 && (
+                <Button size="sm" variant="tinted" color="orange" onClick={() => { setSurCompte(true); setRecu(r.net + detteClient); }}>
+                  Payer aussi la dette ({ar(detteClient)})
+                </Button>
+              )}
               {client && client.solde < 0 && r.net > 0 && (
                 <Button size="sm" variant="tinted" color="green" onClick={() => setRecu(Math.max(0, r.net + client.solde))}>
                   Utiliser l&apos;avoir ({ar(-client.solde)})
@@ -405,7 +423,7 @@ function PageVente() {
           {paiement.monnaie > 0 && <Recap label="Monnaie à rendre" value={ar(paiement.monnaie)} color="var(--blue)" bold />}
           {paiement.reste !== 0 && (
             <Recap
-              label={paiement.reste > 0 ? "Reste dû (crédit)" : "Mis en avoir"}
+              label={paiement.reste > 0 ? "Reste dû (crédit)" : detteClient > 0 ? "Déduit de la dette" : "Mis en avoir"}
               value={ar(Math.abs(paiement.reste))}
               color={paiement.reste > 0 ? "var(--red)" : "var(--green)"}
               bold
@@ -425,6 +443,7 @@ function PageVente() {
               <p className="text-[20px] font-bold">{terminee.numero}</p>
               <p className="text-label-2">{terminee.client_nom} · {ar(terminee.net)}</p>
               {terminee.reste > 0 && <Badge color="red">Reste dû {ar(terminee.reste)}</Badge>}
+              {terminee.reste < 0 && <Badge color="green">{libelleReste(terminee)} : {ar(-terminee.reste)}</Badge>}
             </div>
             <DocActions
               generer={(f) => pdfVente(terminee, { entreprise, client: clientVente, emballages: cartes.emballages }, f)}

@@ -175,6 +175,8 @@ export interface DemandeVente {
   recu: number;
   mode: ModePaiement;
   autoriserNegatif: boolean;
+  /** L'excédent versé est déduit de la dette du client au lieu d'être rendu. */
+  surCompte?: boolean;
   date?: Date;
 }
 
@@ -197,7 +199,7 @@ export async function enregistrerVente(acteur: Acteur, d: DemandeVente): Promise
       if (p.stock < unites) throw new ErreurMetier(`Stock insuffisant pour ${p.nom} ${p.format} (${p.stock} en stock).`);
     }
     const recu = d.mode === "credit" ? 0 : d.recu;
-    const pay = calculerPaiement(r.net, recu, !client);
+    const pay = calculerPaiement(r.net, recu, !client, !!d.surCompte && d.mode !== "credit");
     if (pay.erreur) throw new ErreurMetier(pay.erreur);
 
     const dateObj = d.date ?? new Date();
@@ -257,7 +259,8 @@ export async function enregistrerVente(acteur: Acteur, d: DemandeVente): Promise
 // ---------------------------------------------------------------------
 
 export interface DemandeRetour {
-  client_id: string;
+  /** null : client passager (déconsignation en espèces, sans compte). */
+  client_id: string | null;
   saisies: SaisieRetour[];
   mode: "especes" | "compte";
   autoriserNegatif: boolean;
@@ -266,10 +269,11 @@ export interface DemandeRetour {
 export async function enregistrerRetour(acteur: Acteur, d: DemandeRetour): Promise<Retour> {
   return executer(acteur, async () => {
     const { emballages } = await cartes();
-    const client = await db.clients.get(d.client_id);
-    if (!client) throw new ErreurMetier("Client introuvable.");
-    const compte = await compteClient(client.id);
-    const r = calculerRetour(d.saisies, emballages, compte);
+    const client = d.client_id ? await db.clients.get(d.client_id) : null;
+    if (d.client_id && !client) throw new ErreurMetier("Client introuvable.");
+    if (!client && d.mode !== "especes") throw new ErreurMetier("Un client passager est remboursé en espèces.");
+    const compte = client ? await compteClient(client.id) : {};
+    const r = calculerRetour(d.saisies, emballages, compte, !client);
     if (!r.lignes.length) throw new ErreurMetier("Aucun emballage saisi.");
     if (r.depassements.length && !d.autoriserNegatif)
       throw new ErreurMetier("Le client rapporte plus que ce qu'il doit : confirmation requise.");
@@ -279,7 +283,7 @@ export async function enregistrerRetour(acteur: Acteur, d: DemandeRetour): Promi
     const effets: Effet[] = [];
     const mouvements: MouvementStock[] = [];
     for (const l of r.lignes) {
-      effets.push({ kind: "compte_client", client_id: client.id, emballage_id: l.emballage_id, delta: -(l.rendus + l.achetes) });
+      if (client) effets.push({ kind: "compte_client", client_id: client.id, emballage_id: l.emballage_id, delta: -(l.rendus + l.achetes) });
       if (l.rendus) {
         const e = emballages.get(l.emballage_id)!;
         effets.push({ kind: "stock_vide", id: e.id, delta: l.rendus });
@@ -287,14 +291,14 @@ export async function enregistrerRetour(acteur: Acteur, d: DemandeRetour): Promi
       }
     }
     // Mode « compte » : le net (remboursement ou achat) passe sur le solde du client.
-    const deltaSolde = d.mode === "compte" ? -r.net : 0;
-    if (deltaSolde) effets.push({ kind: "solde_client", client_id: client.id, delta: deltaSolde });
+    const deltaSolde = client && d.mode === "compte" ? -r.net : 0;
+    if (client && deltaSolde) effets.push({ kind: "solde_client", client_id: client.id, delta: deltaSolde });
 
     const retour: Retour = {
-      id: uid(), numero, date, client_id: client.id, client_nom: client.nom,
+      id: uid(), numero, date, client_id: client?.id ?? null, client_nom: client?.nom ?? "Client passager",
       user_id: acteur.id, user_nom: acteur.nom, lignes: r.lignes,
       total_rembourse: r.total_rembourse, total_achat: r.total_achat, net: r.net,
-      mode: d.mode, situation: r.situation, solde_apres: client.solde + deltaSolde, updated_at: date,
+      mode: d.mode, situation: r.situation, solde_apres: (client?.solde ?? 0) + deltaSolde, updated_at: date,
     };
     return {
       op: {
@@ -408,6 +412,8 @@ export async function ajusterStock(
     // inventaire : valeur = quantité comptée ; casse : quantité perdue ; ajustement : delta signé
     const delta = d.type === "inventaire" ? d.valeur - actuel : d.type === "casse" ? -Math.abs(d.valeur) : d.valeur;
     if (delta === 0) throw new ErreurMetier("Aucun changement.");
+    if (actuel + delta < 0)
+      throw new ErreurMetier(`Impossible : seulement ${actuel} en stock pour « ${nom} ». Faites plutôt un inventaire.`);
     const date = maintenant();
     const m = mouvement(acteur, date, d.type, d.cible, d.id, nom, delta, actuel + delta, "", d.note);
     return {

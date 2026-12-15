@@ -1,7 +1,7 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { Package, ShoppingCart, Store, TriangleAlert, Undo2 } from "lucide-react";
+import { Banknote, Package, ShoppingCart, Smartphone, Store, TriangleAlert, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ecran } from "@/components/Garde";
@@ -10,7 +10,8 @@ import { db } from "@/lib/db";
 import { useCartes, useClients, useEmballages, useProduits, useTousComptes } from "@/lib/hooks";
 import { ar, nombre } from "@/lib/money";
 import { useActeur } from "@/lib/session";
-import { debutJour, debutMois, debutSemaine, parJour, stats, topClients, topProduits } from "@/lib/stats";
+import { LIBELLE_MODE } from "@/lib/pdf";
+import { MODES_CAISSE, caisse, debutJour, debutMois, debutSemaine, parJour, stats, topClients, topProduits } from "@/lib/stats";
 import { cible } from "@/lib/util";
 
 export default ecran(Accueil);
@@ -28,6 +29,8 @@ function Accueil() {
     return d.toISOString();
   }, []);
   const ventes = useLiveQuery(() => db.ventes.where("date").aboveOrEqual(depuisMois).toArray(), [depuisMois]) ?? [];
+  const paiements = useLiveQuery(() => db.paiements.where("date").aboveOrEqual(depuisMois).toArray(), [depuisMois]) ?? [];
+  const retours = useLiveQuery(() => db.retours.where("date").aboveOrEqual(depuisMois).toArray(), [depuisMois]) ?? [];
   const clients = useClients();
   const comptes = useTousComptes();
   const produits = useProduits();
@@ -36,6 +39,7 @@ function Accueil() {
 
   const debut = periode === "jour" ? debutJour() : periode === "semaine" ? debutSemaine() : debutMois();
   const s = stats(ventes, debut);
+  const c = caisse(ventes, paiements, retours, debut);
   const jours = parJour(ventes, 14);
   const max = Math.max(1, ...jours.map((j) => j.liquide + Math.max(0, j.consigne)));
 
@@ -74,7 +78,7 @@ function Accueil() {
       <div className="mx-4 mb-6 grid grid-cols-2 gap-2.5 md:mx-0 lg:grid-cols-4">
         <Tuile label={`Liquide vendu ${libelle}`} valeur={ar(s.liquide)} detail={`${s.nb} vente${s.nb > 1 ? "s" : ""}`} couleur="var(--green)" grand />
         <Tuile label="Consigne nette" valeur={ar(s.consigne)} detail="emballages sortis − rendus" couleur="var(--orange)" />
-        <Tuile label="Encaissé" valeur={ar(s.encaisse)} detail={s.credit ? `dont crédit accordé ${ar(s.credit)}` : "aucun crédit"} />
+        <Tuile label="Caisse (net)" valeur={ar(c.total)} detail={s.credit ? `crédit accordé ${ar(s.credit)}` : "aucun crédit accordé"} />
         {admin ? <Tuile label="Marge brute" valeur={ar(s.marge)} detail={s.liquide ? `${Math.round((s.marge / s.liquide) * 100)} % du liquide` : "—"} couleur="var(--blue)" />
           : <Tuile label="Emballages chez clients" valeur={ar(valeurTotale)} couleur="var(--orange)" />}
       </div>
@@ -97,6 +101,30 @@ function Accueil() {
               {jours.map((j, i) => <span key={i} className="flex-1">{i % 2 === 1 ? j.date.getDate() : ""}</span>)}
             </div>
           </div>
+        </Section>
+
+        <Section
+          title={`Caisse ${libelle}`}
+          footer="Ventes encaissées + dettes payées − remboursements (consigne, avoirs). À comparer avec l'argent compté et les relevés MVola, Orange Money et Airtel Money."
+        >
+          {MODES_CAISSE.map((m) => {
+            const l = c.lignes[m];
+            return (
+              <Row
+                key={m}
+                icon={m === "especes" ? <Banknote size={16} /> : <Smartphone size={16} />}
+                iconBg={m === "especes" ? "var(--green)" : m === "mvola" ? "#f5a623" : m === "orange" ? "#ff7900" : "#e4002b"}
+                title={LIBELLE_MODE[m]}
+                value={<b className="text-label">{ar(l.solde)}</b>}
+              >
+                <p className="text-[13px] leading-snug text-label-2 tabular">
+                  Ventes {ar(l.ventes)} · dettes {ar(l.dettes)}
+                  {l.sorties > 0 && <span className="block">Rendu aux clients {ar(-l.sorties)}</span>}
+                </p>
+              </Row>
+            );
+          })}
+          <Row title={<b>Total</b>} value={<b className="text-label">{ar(c.total)}</b>} />
         </Section>
 
         <Section title="Emballages et créances">

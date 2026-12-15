@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  Boxes, Ellipsis, FileText, House, LogOut, Package, RefreshCw, Settings,
-  ShoppingCart, Undo2, Users, Warehouse, WifiOff,
+  Boxes, Ellipsis, FileText, House, LogOut, Monitor, Moon, Package, RefreshCw, Settings,
+  ShoppingCart, Sun, Undo2, Users, Warehouse, WifiOff,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -11,6 +11,7 @@ import { useEntreprise, useSync } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
 import { modeEnLigne } from "@/lib/supabase";
 import { synchroniser } from "@/lib/sync";
+import { LIBELLE_THEME, useTheme, type Theme } from "@/lib/theme";
 import { ConfirmHost, Toaster, cx } from "./ui";
 
 const ONGLETS = [
@@ -57,10 +58,31 @@ function EtatSync() {
   );
 }
 
+const SUIVANT: Record<Theme, Theme> = { auto: "clair", clair: "sombre", sombre: "auto" };
+
+/** Bouton de la barre latérale : Automatique → Clair → Sombre. */
+function BoutonTheme() {
+  const [theme, changer] = useTheme();
+  const Icone = theme === "sombre" ? Moon : theme === "clair" ? Sun : Monitor;
+  return (
+    <button
+      onClick={() => changer(SUIVANT[theme])}
+      title={`Apparence : ${LIBELLE_THEME[theme]} (toucher pour changer)`}
+      aria-label={`Apparence : ${LIBELLE_THEME[theme]}`}
+      className="pressable flex h-8 w-8 items-center justify-center rounded-full bg-fill text-label-2"
+    >
+      <Icone size={16} />
+    </button>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { acteur, pret, deconnexion } = useSession();
   const pathname = usePathname();
   const entreprise = useEntreprise();
+
+  // Les balises theme-color sont insérées après le script du <head> : on les réaligne.
+  useEffect(() => window.__appliquerTheme?.(), []);
 
   useEffect(() => {
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
@@ -112,6 +134,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <div className="flex items-center justify-between gap-2 border-t border-sep px-4 py-3">
           <EtatSync />
+          <BoutonTheme />
           <button onClick={() => void deconnexion()} className="pressable flex items-center gap-1.5 text-[15px] text-red">
             <LogOut size={16} /> Quitter
           </button>

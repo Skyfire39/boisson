@@ -140,7 +140,7 @@ export interface Retour {
   id: string;
   numero: string;
   date: string;
-  client_id: string;
+  client_id: string | null; // null : client passager
   client_nom: string;
   user_id: string;
   user_nom: string;

@@ -182,9 +182,15 @@ export interface ResultatPaiement {
 /**
  * @param recu montant remis par le client (ou remboursé si net < 0)
  * @param passager un client passager ne peut pas partir à crédit
+ * @param surCompte client enregistré : l'excédent versé au-delà du net n'est pas
+ *   rendu en monnaie mais déduit de sa dette (ou mis en avoir).
  */
-export function calculerPaiement(net: number, recu: number, passager: boolean): ResultatPaiement {
+export function calculerPaiement(net: number, recu: number, passager: boolean, surCompte = false): ResultatPaiement {
   if (net >= 0) {
+    if (surCompte && !passager) {
+      const paye = Math.max(0, recu);
+      return { paye, reste: net - paye, monnaie: 0, erreur: null };
+    }
     const paye = Math.min(Math.max(0, recu), net);
     const monnaie = Math.max(0, recu - net);
     const reste = net - paye;
@@ -237,9 +243,10 @@ export function calculerRetour(
   saisies: SaisieRetour[],
   emballages: Map<string, Emballage>,
   compte: Record<string, number>,
+  passager = false,
 ): ResultatRetour {
   const lignes: LigneEmballage[] = [];
-  const situation: Record<string, number> = { ...compte };
+  const situation: Record<string, number> = passager ? {} : { ...compte };
   const depassements: Depassement[] = [];
   let total_rembourse = 0;
   let total_achat = 0;
@@ -248,7 +255,10 @@ export function calculerRetour(
     const emb = emballages.get(s.emballage_id);
     if (!emb || !emb.est_consigne) continue;
     const rendus = Math.max(0, s.rendus);
-    const achetes = Math.max(0, s.achetes);
+    const detenu = passager ? 0 : compte[emb.id] ?? 0;
+    // On ne peut « acheter » (casse, perte) que des emballages que le client détient
+    // encore : sa consigne a été versée. Un passager n'a pas de compte : rien à acheter.
+    const achetes = Math.min(Math.max(0, s.achetes), Math.max(0, detenu - rendus));
     if (rendus === 0 && achetes === 0) continue;
     const rembourse = rendus * emb.consigne;
     const achat = achetes * (emb.prix_vente - emb.consigne);
@@ -264,7 +274,7 @@ export function calculerRetour(
       rendus,
       montant: achat - rembourse,
     });
-    const detenu = compte[emb.id] ?? 0;
+    if (passager) continue;
     const apres = detenu - rendus - achetes;
     situation[emb.id] = apres;
     if (apres < 0) depassements.push({ emballage_id: emb.id, nom: emb.nom, detenu, apres });

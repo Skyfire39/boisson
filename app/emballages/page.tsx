@@ -1,10 +1,11 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { Boxes, Package, Plus, Store, TriangleAlert, Undo2 } from "lucide-react";
+import { Boxes, Package, Plus, Store, Tag, TriangleAlert, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ecran } from "@/components/Garde";
+import { PrixEmballages } from "@/components/PrixEmballages";
 import {
   Badge, Button, Field, LargeTitle, MoneyField, Row, Section, Segmented, SelectField, Sheet, Toggle, toast,
 } from "@/components/ui";
@@ -31,6 +32,8 @@ function PageEmballages() {
   const comptesFournisseur = useLiveQuery(() => db.comptesFournisseur.toArray(), []) ?? [];
   const [vue, setVue] = useState<"stock" | "clients" | "types">("stock");
   const [edition, setEdition] = useState<Emballage | null>(null);
+  const [prix, setPrix] = useState(false);
+  const admin = acteur.role === "admin";
   const consignes = types.filter((e) => e.est_consigne);
 
   const chezClients = useMemo(() => {
@@ -113,8 +116,14 @@ function PageEmballages() {
         </Section>
       )}
 
+      {vue === "types" && admin && (
+        <div className="mx-4 mb-4 md:mx-0">
+          <Button full variant="tinted" onClick={() => setPrix(true)}><Tag size={17} /> Modifier les prix des emballages</Button>
+        </div>
+      )}
       {vue === "types" && (
         <Section
+          footer={admin ? "Touchez un type pour modifier son nom, sa nature ou ses prix." : "Seul l'administrateur peut modifier les prix."}
           title="Types d'emballage"
           action={acteur.role === "admin" ? <button onClick={nouveau} className="flex items-center gap-1 text-[15px] text-blue"><Plus size={16} /> Ajouter</button> : undefined}
         >
@@ -134,6 +143,7 @@ function PageEmballages() {
       )}
 
       <FormEmballage e={edition} onClose={() => setEdition(null)} />
+      {admin && <PrixEmballages open={prix} onClose={() => setPrix(false)} />}
     </div>
   );
 }

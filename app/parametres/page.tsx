@@ -1,10 +1,11 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { Building2, Camera, Database, Download, FileSpreadsheet, KeyRound, Upload, User, UserPlus } from "lucide-react";
+import { Building2, Camera, Database, Download, Tag, FileSpreadsheet, KeyRound, Upload, User, UserPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ecran } from "@/components/Garde";
+import { PrixEmballages } from "@/components/PrixEmballages";
 import { Button, Field, LargeTitle, Row, Section, SelectField, Sheet, Toggle, confirmer, toast } from "@/components/ui";
 import { db, maintenant, uid } from "@/lib/db";
 import { useEntreprise } from "@/lib/hooks";
@@ -21,6 +22,7 @@ const jour = () => new Date().toISOString().slice(0, 10);
 
 function PageParametres() {
   const router = useRouter();
+  const [prix, setPrix] = useState(false);
   return (
     <div className="pb-6">
       <LargeTitle title="Paramètres" />
@@ -28,7 +30,8 @@ function PageParametres() {
         <div className="min-w-0">
           <FicheEntreprise />
           <Section title="Emballages">
-            <Row icon={<Database size={16} />} iconBg="var(--teal)" title="Types d'emballage et prix de consigne" chevron onClick={() => router.push("/emballages")} />
+            <Row icon={<Tag size={16} />} iconBg="var(--orange)" title="Prix des emballages" subtitle="Consigne et prix d'achat définitif" chevron onClick={() => setPrix(true)} />
+            <Row icon={<Database size={16} />} iconBg="var(--teal)" title="Types d'emballage" chevron onClick={() => router.push("/emballages")} />
           </Section>
         </div>
         <div className="min-w-0">
@@ -37,6 +40,7 @@ function PageParametres() {
           <Sauvegarde />
         </div>
       </div>
+      <PrixEmballages open={prix} onClose={() => setPrix(false)} />
     </div>
   );
 }

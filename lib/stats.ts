@@ -1,6 +1,6 @@
 // Statistiques du tableau de bord (fonctions pures).
 
-import type { Vente } from "./types";
+import type { ModePaiement, Paiement, Retour, Vente } from "./types";
 
 export interface Stats {
   nb: number;
@@ -85,4 +85,59 @@ export function topClients(ventes: Vente[], depuis: Date, n = 5) {
     m.set(v.client_id, x);
   }
   return [...m.values()].sort((a, b) => b.montant - a.montant).slice(0, n);
+}
+
+// ---------------------------------------------------------------------
+// Caisse : argent réellement entré / sorti, par mode de paiement
+// ---------------------------------------------------------------------
+
+export type ModeCaisse = Exclude<ModePaiement, "credit">;
+export const MODES_CAISSE: ModeCaisse[] = ["especes", "mvola", "orange", "airtel"];
+
+export interface LigneCaisse {
+  ventes: number; // encaissé sur les ventes
+  dettes: number; // paiements de dettes
+  sorties: number; // remboursements (consigne, avoirs) — positif
+  solde: number; // ventes + dettes − sorties
+}
+
+export function caisse(
+  ventes: Vente[],
+  paiements: Paiement[],
+  retours: Retour[],
+  depuis: Date,
+  jusqua = new Date(8.64e15),
+) {
+  const dans = (d: string) => {
+    const t = new Date(d).getTime();
+    return t >= depuis.getTime() && t < jusqua.getTime();
+  };
+  const lignes = Object.fromEntries(MODES_CAISSE.map((m) => [m, { ventes: 0, dettes: 0, sorties: 0, solde: 0 }])) as Record<ModeCaisse, LigneCaisse>;
+  for (const v of ventes) {
+    if (!dans(v.date) || v.mode_paiement === "credit" || !v.paye) continue;
+    const l = lignes[v.mode_paiement];
+    if (v.paye > 0) {
+      // Payé au-delà de la facture : la différence rembourse une ancienne dette.
+      const surDette = v.net >= 0 ? Math.max(0, v.paye - v.net) : 0;
+      l.ventes += v.paye - surDette;
+      l.dettes += surDette;
+    } else l.sorties += -v.paye;
+  }
+  for (const p of paiements) {
+    if (!dans(p.date) || p.mode === "credit") continue;
+    lignes[p.mode].dettes += p.montant;
+  }
+  for (const r of retours) {
+    // Un retour « sur le compte » ne fait bouger aucun argent.
+    if (!dans(r.date) || r.mode !== "especes" || !r.net) continue;
+    if (r.net > 0) lignes.especes.sorties += r.net;
+    else lignes.especes.ventes += -r.net;
+  }
+  let total = 0;
+  for (const m of MODES_CAISSE) {
+    const l = lignes[m];
+    l.solde = l.ventes + l.dettes - l.sorties;
+    total += l.solde;
+  }
+  return { lignes, total };
 }

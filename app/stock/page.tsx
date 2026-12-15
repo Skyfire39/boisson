@@ -111,9 +111,10 @@ function ActionStock({ c, onClose }: { c: Cible | null; onClose: () => void }) {
   const [base, setBase] = useState<string | null>(null);
   if (c && c.id !== base) { setBase(c.id); setValeur(0); setType("casse"); setNote(""); }
   if (!c && base) setBase(null);
+  const apres = !c ? 0 : type === "inventaire" ? valeur : type === "casse" ? c.stock - valeur : c.stock + valeur;
   return (
     <Sheet open={!!c} onClose={onClose} title={c?.nom ?? ""}
-      footer={<Button full size="lg" color={type === "casse" ? "red" : "blue"} onClick={async () => {
+      footer={<Button full size="lg" color={type === "casse" ? "red" : "blue"} disabled={apres < 0} onClick={async () => {
         if (!c) return;
         try {
           await ajusterStock(acteur, { cible: c.cible, id: c.id, type, valeur, note });
@@ -132,12 +133,12 @@ function ActionStock({ c, onClose }: { c: Cible | null; onClose: () => void }) {
           <Section footer={type === "inventaire" ? `Stock théorique : ${c.stock}. Saisissez la quantité comptée.` : type === "casse" ? "Quantité cassée ou perdue (sortie de stock)." : "Correction positive ou négative."}>
             <div className="flex min-h-[64px] items-center justify-between px-4">
               <span>{type === "inventaire" ? "Compté" : type === "casse" ? "Cassés" : "Correction"}</span>
-              <Stepper size="lg" value={valeur} min={type === "ajustement" ? -9999 : 0} onChange={setValeur} />
+              <Stepper size="lg" value={valeur} min={type === "ajustement" ? -c.stock : 0} max={type === "casse" ? c.stock : undefined} onChange={setValeur} />
             </div>
             <Field label="Note" value={note} onChange={setNote} placeholder="Facultatif" />
           </Section>
           <p className="px-8 text-center text-[15px] text-label-2">
-            Stock après : <b className="text-label">{type === "inventaire" ? valeur : type === "casse" ? c.stock - valeur : c.stock + valeur}</b>
+            Stock après : <b className={apres < 0 ? "text-red" : "text-label"}>{apres}</b>
           </p>
         </>
       )}
